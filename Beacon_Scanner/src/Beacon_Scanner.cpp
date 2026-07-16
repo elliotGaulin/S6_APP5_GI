@@ -54,12 +54,7 @@ void callback_light(CoapPacket &packet, IPAddress ip, int port)
 
   if (LEDState)
   {
-    Serial.println("[CoAP] LED turned ON");
-    Serial.println("[CoAP] Sending response: 1");
 
-    Serial.println("ip: " + ip.toString());
-    Serial.println("port: " + String(port));
-    Serial.println("messageid: " + String(packet.messageid));
     coap.sendResponse(
         ip,
         port,
