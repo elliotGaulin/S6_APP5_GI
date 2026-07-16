@@ -18,7 +18,7 @@
 #include <WiFiUdp.h>
 #include <coap-simple.h>
 
-#define BUILTIN_LED 18
+#define BUILTIN_LED 18 // BLUE LED on the Meteo Grove Shield
 
 int scanTime = 5; // In seconds
 BLEScan *pBLEScan;
