@@ -15,14 +15,90 @@
 #include <Wifi.h>
 #include <BLEEddystoneTLM.h>
 
+#include <WiFiUdp.h>
+#include <coap-simple.h>
+
+#define BUILTIN_LED 18
+
 int scanTime = 5; // In seconds
 BLEScan *pBLEScan;
 WiFiClient client;
 
+WiFiUDP udp;
+Coap coap(udp);
+
+bool LEDState = false;
+
+void callback_light(CoapPacket &packet, IPAddress ip, int port)
+{
+  Serial.println("[CoAP] Light command received");
+
+  char payload[packet.payloadlen + 1];
+
+  memcpy(payload, packet.payload, packet.payloadlen);
+  payload[packet.payloadlen] = '\0';
+
+  Serial.print("Command: ");
+  Serial.println(payload);
+
+  if (strcmp(payload, "1") == 0)
+  {
+    LEDState = true;
+  }
+  else if (strcmp(payload, "0") == 0)
+  {
+    LEDState = false;
+  }
+
+  digitalWrite(BUILTIN_LED, LEDState ? HIGH : LOW);
+
+  if (LEDState)
+  {
+    Serial.println("[CoAP] LED turned ON");
+    Serial.println("[CoAP] Sending response: 1");
+
+    Serial.println("ip: " + ip.toString());
+    Serial.println("port: " + String(port));
+    Serial.println("messageid: " + String(packet.messageid));
+    coap.sendResponse(
+        ip,
+        port,
+        packet.messageid,
+        "1",
+        1,
+        COAP_CONTENT,
+        COAP_TEXT_PLAIN,
+        packet.token,
+        packet.tokenlen);
+  }
+  else
+  {
+    coap.sendResponse(
+        ip,
+        port,
+        packet.messageid,
+        "0",
+        1,
+        COAP_CONTENT,
+        COAP_TEXT_PLAIN,
+        packet.token,
+        packet.tokenlen);
+  }
+}
+
+void CoAPTask(void *parameter)
+{
+  while (true)
+  {
+    coap.loop();
+    vTaskDelay(10 / portTICK_PERIOD_MS);
+  }
+}
+
 const char *ssid = "BBGG";
 const char *password = "TechInfo123";
 // Server to forward beacon info to
-const char *serverIP = "192.168.0.12"; // <- replace with your target IP
+const char *serverIP = "192.168.0.15"; // <- replace with your target IP
 const uint16_t serverPort = 8080;
 
 struct CurrentBeacon
@@ -207,8 +283,28 @@ void setup()
   Serial.begin(115200);
   Serial.println("Scanning...");
 
+  pinMode(BUILTIN_LED, OUTPUT);
+  digitalWrite(BUILTIN_LED, LOW); // Turn off the LED initially
+
   initWiFi();        // Initialize Wi-Fi connection
   connectToServer(); // Connect to the server
+
+  // Initialize CoAP server
+  coap.server(callback_light, "light");
+
+  coap.start(); // Start the CoAP server
+
+  xTaskCreatePinnedToCore(
+      CoAPTask,    // Task function
+      "CoAP Task", // Task name
+      4096,        // Stack size
+      NULL,        // Parameters
+      1,           // Priority
+      NULL,        // Task handle
+      1            // Core 1
+  );
+
+  Serial.println("CoAP server started, listening for light commands on /light");
 
   BLEDevice::init("");
   pBLEScan = BLEDevice::getScan(); // create new scan
@@ -246,5 +342,6 @@ void loop()
 
   Serial.print("Currently tracked beacons: ");
   Serial.println(currentBeacons.size());
+
   delay(2000);
 }
